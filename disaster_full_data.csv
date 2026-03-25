@@ -1,0 +1,4 @@
+disaster_id,type,location,severity,description,timestamp
+flood-2026-03-25T10:16:18.219894,flood,Chennai,high,Water level rising rapidly,2026-03-25T10:16:18.219894
+earthquake-2026-03-25T10:16:18.219894,earthquake,Delhi,medium,Tremors felt in several areas,2026-03-25T10:16:18.219894
+cyclone-2026-03-25T10:16:18.219894,cyclone,Kolkata,critical,Cyclone approaching coastal region,2026-03-25T10:16:18.219894
