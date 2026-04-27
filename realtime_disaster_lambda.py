@@ -2,34 +2,35 @@ import boto3
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime
+import hashlib
 
 sns = boto3.client("sns")
 dynamodb = boto3.resource("dynamodb")
 
-TABLE_NAME = "disaster_alerts"
-SNS_TOPIC_ARN = "arn:aws:sns:us-east-1:001920500215:disaster_alert_topic"
+TABLE_NAME = "disaster_table"
+SNS_TOPIC_ARN = "arn:aws:sns:us-east-1:001920500215:disaster_topic"
 
 table = dynamodb.Table(TABLE_NAME)
 
 API_URL = "https://www.gdacs.org/xml/rss.xml"
 
+def generate_disaster_id(title, pub_date):
+    raw = title + pub_date
+    return hashlib.md5(raw.encode()).hexdigest()
+
 def lambda_handler(event, context):
     try:
-        # Fetch XML data
         with urllib.request.urlopen(API_URL) as response:
             xml_data = response.read()
 
         root = ET.fromstring(xml_data)
-
         found_alerts = []
 
-        # RSS → channel → item
         for item in root.findall(".//item"):
             title = item.findtext("title", "").lower()
             description = item.findtext("description", "")
             pub_date = item.findtext("pubDate", "")
 
-            # Detect disaster type from title
             if any(d in title for d in ["flood", "earthquake", "cyclone"]):
                 disaster_type = (
                     "flood" if "flood" in title else
@@ -37,46 +38,44 @@ def lambda_handler(event, context):
                     "cyclone"
                 )
 
-                timestamp = datetime.utcnow().isoformat()
-                disaster_id = f"{disaster_type}-{timestamp}"
+                disaster_id = generate_disaster_id(title, pub_date)
+
+                # Check duplicate
+                existing = table.get_item(Key={"disaster_id": disaster_id})
+
+                if "Item" in existing:
+                    continue
 
                 alert = {
                     "disaster_id": disaster_id,
                     "type": disaster_type,
-                    "location": "Unknown",
-                    "severity": "unknown",
+                    "title": title,
                     "description": description,
-                    "timestamp": timestamp
+                    "timestamp": pub_date
                 }
 
                 table.put_item(Item=alert)
                 found_alerts.append(alert)
 
-        # SNS notification
         if found_alerts:
-            msg = "🚨 Disaster Alerts Detected:\n\n"
+            msg = "🚨 New Disaster Alerts Detected:\n\n"
             for a in found_alerts:
                 msg += (
                     f"Type: {a['type']}\n"
+                    f"Title: {a['title']}\n"
                     f"Description: {a['description']}\n"
                     f"Time: {a['timestamp']}\n"
-                    "--------------------------\n"
+                    "----------------------\n"
                 )
 
             sns.publish(
                 TopicArn=SNS_TOPIC_ARN,
                 Message=msg,
-                Subject="⚠ Disaster Alerts Detected!"
-            )
-        else:
-            sns.publish(
-                TopicArn=SNS_TOPIC_ARN,
-                Message="No major disasters detected from feed.",
-                Subject=" No Disaster Alerts"
+                Subject="⚠ New Disaster Alerts"
             )
 
-        return {"status": "success"}
+        return {"status": "success", "new_alerts": len(found_alerts)}
 
     except Exception as e:
-        print("Error:", e)
+        print("Error:", str(e))
         return {"status": "error", "detail": str(e)}
